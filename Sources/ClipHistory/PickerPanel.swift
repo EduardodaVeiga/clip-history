@@ -10,6 +10,7 @@ final class PickerPanel: NSPanel {
     static let margin: CGFloat = 40
     static let width: CGFloat = 520
     static let size = NSSize(width: width + margin * 2, height: 680)
+    private weak var model: PickerModel?
     private var scrolled: CGFloat = 0
     var onCommand: ((PickerCommand) -> Void)?
     var closesOnFocusLoss = true
@@ -29,20 +30,30 @@ final class PickerPanel: NSPanel {
         let host = NSHostingView(rootView: rootView)
         host.sizingOptions = []
         contentView = host
+        host.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
     }
 
     override var canBecomeKey: Bool { true }
 
+    override func mouseMoved(with event: NSEvent) { model?.hover(at: fromTop(event.locationInWindow)) }
+
+    private func fromTop(_ point: NSPoint) -> CGPoint { CGPoint(x: point.x, y: frame.height - point.y) }
+
+    /// Call after anything but the mouse changes the selection.
+    func restMouse() { model?.rest(mouse: fromTop(mouseLocationOutsideOfEventStream)) }
+
     func show(model: PickerModel) {
+        self.model = model
         let cursor = TextCursor.locate()
         let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: cursor.midX, y: cursor.midY)) } ?? NSScreen.main
         if let area = screen?.visibleFrame {
-            let place = LensLayout.place(cursor: cursor, screen: area, width: Self.width, wanted: PickerView.fixedHeight + 230)
+            let place = LensLayout.place(cursor: cursor, screen: area, width: Self.width, wanted: PickerView.height)
             model.opensAbove = place.above
-            model.maxBodyHeight = min(230, max(84, place.room - PickerView.fixedHeight))
-            setFrameOrigin(NSPoint(x: place.x - Self.margin,
-                                   y: place.above ? place.edge - Self.margin : place.edge + Self.margin - Self.size.height))
+            model.panelHeight = area.height
+            model.columnEdge = area.maxY - place.edge
+            setFrame(NSRect(x: place.x - Self.margin, y: area.minY, width: Self.size.width, height: area.height), display: true)
         }
+        restMouse()
         makeKeyAndOrderFront(nil)
     }
 

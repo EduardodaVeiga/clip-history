@@ -37,6 +37,7 @@ import SwiftUI
         if let i = CommandLine.arguments.firstIndex(of: "--shot") { try shots(store, dark: dark, CommandLine.arguments[i + 1], dir) }
         let controller = AppController(store: store, pasteboard: pb)
         if CommandLine.arguments.contains("--hotkey") { hotKeyCheck(dir) }
+        if CommandLine.arguments.contains("--hover") { hoverCheck(controller, dir) }
         if CommandLine.arguments.contains("--focus") { focusCheck(controller, dir) }
         controller.panel.closesOnFocusLoss = false
         func key(_ code: UInt16, _ flags: NSEvent.ModifierFlags = [], _ chars: String = "") {
@@ -106,10 +107,71 @@ import SwiftUI
         exit(1)
     }
 
+    /// Sweeps a pretend mouse down the column and back up, one small step at a time. The lens must follow without skipping
+    /// entries, must stay under the pointer, and must not move while the pointer is still.
+    static func hoverCheck(_ controller: AppController, _ dir: URL) -> Never {
+        controller.panel.closesOnFocusLoss = false
+        let model = controller.model, panel = controller.panel!
+        var problems = 0
+        func pause(_ seconds: Double = 0.03) { RunLoop.main.run(until: .now + seconds) }
+        func mouse(_ y: CGFloat) {
+            panel.mouseMoved(with: NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: panel.frame.width / 2, y: panel.frame.height - y), modifierFlags: [],
+                                                      timestamp: 0, windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!)
+            pause()
+        }
+        func expect(_ ok: Bool, _ what: String) { if !ok { problems += 1; print("PROBLEM:", what) } }
+        DispatchQueue.main.async {
+            controller.open()
+            pause(0.5)
+            let start = model.selectedIndex, opened = model.columnFrame
+            var y = opened.minY + 20, visited = [start]
+            for (name, step) in [("down", 3.0), ("up", -3.0)] {
+                for _ in 0..<400 {
+                    let before = model.selectedIndex
+                    y += step
+                    guard y > model.columnFrame.minY + 4, y < model.columnFrame.maxY - 4 else { break }
+                    mouse(y)
+                    let now = model.selectedIndex
+                    if now != before {
+                        visited.append(now)
+                        // The first pick can be anywhere; after that, neighbours only.
+                        expect(visited.count <= 2 || now == before + (step > 0 ? 1 : -1), "\(name): jumped from \(before) to \(now)")
+                        expect(!model.neighbours.contains { $0.id != model.selectedID && model.lineFrames[$0.id]?.contains(CGPoint(x: 300, y: y)) == true }, "\(name): pointer is not over lens \(now)")
+                        expect(abs(model.columnFrame.minY - opened.minY) < 0.5 && abs(model.columnFrame.height - opened.height) < 0.5, "\(name): the window moved or changed size at \(now)")
+                        for _ in 0..<3 { mouse(y) }
+                        expect(model.selectedIndex == now, "\(name): moved while the mouse was still")
+                    }
+                }
+                print(name, "visited", visited)
+            }
+            expect(Set(visited).count >= 8, "did not reach every line")
+            let column = model.columnFrame, index = model.selectedIndex
+            controller.perform(.move(1)); pause(0.3)
+            expect(model.selectedIndex == index + 1, "arrow key after hovering")
+            expect(model.columnFrame == column, "column jumped when the keyboard took over")
+            for _ in 0..<12 { controller.perform(.move(1)); pause(); expect(model.columnFrame == opened, "size changed on arrow keys") }
+            for kind in ClipKind.allCases { model.kind = kind; pause(); expect(model.columnFrame == opened, "size changed filtering \(kind)") }
+            model.kind = nil
+            for query in ["older 1", "git", "zzz"] { model.query = query; pause(); expect(model.columnFrame == opened, "size changed searching \(query)") }
+            expect(abs(opened.height - PickerView.height) < 0.5, "height is \(opened.height), planned \(PickerView.height)")
+            print("height", opened.height)
+            print(problems == 0 ? "hover ok" : "\(problems) problems")
+            try? FileManager.default.removeItem(at: dir)
+            fflush(stdout)
+            exit(problems == 0 ? 0 : 1)
+        }
+        NSApplication.shared.run()
+        exit(1)
+    }
+
     /// Opens the picker with its real focus behaviour (closes when it loses focus) and reports whether it stays open.
     static func focusCheck(_ controller: AppController, _ dir: URL) -> Never {
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            NotificationCenter.default.addObserver(forName: name, object: controller.panel, queue: nil) { _ in print(name.rawValue) }
+            NotificationCenter.default.addObserver(forName: name, object: controller.panel, queue: nil) { _ in
+                // Tells a real click or key press by the person at the Mac apart from a bug.
+                func ago(_ type: CGEventType) -> String { String(format: "%.2fs", CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)) }
+                print(name.rawValue, String(format: "at %.2f", ProcessInfo.processInfo.systemUptime), "| last click", ago(.leftMouseDown), "ago, key", ago(.keyDown), "ago, front:", NSWorkspace.shared.frontmostApplication?.localizedName ?? "-")
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             if CommandLine.arguments.contains("--menu") {

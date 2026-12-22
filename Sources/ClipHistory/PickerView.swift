@@ -15,10 +15,11 @@ extension ClipKind {
     }
 }
 
-/// A slim column of recent copies. The selected one swells into a lens that shows all of it; the rest shrink with distance.
+/// A slim column of recent copies. The selected one swells into a lens that shows its contents; the rest shrink with distance.
+/// Neither the lens nor the column ever changes size.
 struct PickerView: View {
-    /// Everything except the selected entry's own content: search row, eight lines, padding, lens footer.
-    static let fixedHeight: CGFloat = 356
+    /// Search row, lens and seven lines, with their spacing.
+    static let height: CGFloat = 14 + 26 + 5 + (Lens.height + 8) + 7 * 24 + 8 * 3 + 14
     private static let columnWidth: CGFloat = 400
 
     @Bindable var model: PickerModel
@@ -27,6 +28,19 @@ struct PickerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // Kept on screen even when there is little room on either side of the text cursor.
+        let top = model.opensAbove ? model.columnEdge - Self.height : model.columnEdge
+        column
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("panel")) } action: { model.columnFrame = $0 }
+            .padding(.top, max(8, min(top, model.panelHeight - Self.height - 8)))
+            .frame(width: PickerPanel.size.width, height: model.panelHeight, alignment: .top)
+            .coordinateSpace(.named("panel"))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: model.selectedID)
+        .onAppear { searching = true }
+        .onChange(of: model.openCount) { searching = true }
+    }
+
+    private var column: some View {
         VStack(spacing: 3) {
             searchRow.padding(.bottom, 5)
             if model.visible.isEmpty { empty }
@@ -34,28 +48,26 @@ struct PickerView: View {
             let neighbours = model.neighbours
             ForEach(Array(zip(neighbours.indices, neighbours)), id: \.1.id) { i, item in
                 if i == index {
-                    Lens(item: item, store: model.store, canPaste: model.canPaste, maxHeight: model.maxBodyHeight)
+                    Lens(item: item, store: model.store, canPaste: model.canPaste)
                         .contentShape(.rect(cornerRadius: 30))
                         .onTapGesture { send(.paste(plain: false)) }
-                        .padding(.vertical, 4).zIndex(1)
+                        .padding(.vertical, 4)
+                        .zIndex(1)
                 } else {
-                    Line(item: item, distance: abs(i - index)).onTapGesture { model.selectedID = item.id }
+                    Line(item: item, distance: abs(i - index))
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("panel")).insetBy(dx: 0, dy: -1.5) } action: { model.lineFrames[item.id] = $0 }
+                        .onTapGesture { model.selectedID = item.id }
                 }
             }
         }
         .padding(.vertical, 14)
-        .frame(width: PickerPanel.width)
+        .frame(width: PickerPanel.width, height: Self.height, alignment: .top)
         .background {
             // The tint keeps small text readable over busy windows.
             Color.clear.frame(width: Self.columnWidth)
                 .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.5)), in: .rect(cornerRadius: 28))
                 .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: model.selectedID)
-        .padding(PickerPanel.margin)
-        .frame(width: PickerPanel.size.width, height: PickerPanel.size.height, alignment: model.opensAbove ? .bottom : .top)
-        .onAppear { searching = true }
-        .onChange(of: model.openCount) { searching = true }
     }
 
     private var searchRow: some View {
@@ -113,24 +125,26 @@ private struct Line: View {
     }
 }
 
-/// The selected entry, in full.
+/// The selected entry. Always the same height, whatever it holds.
 private struct Lens: View {
     let item: ClipItem
     let store: Store
     let canPaste: Bool
-    let maxHeight: CGFloat
+    static let bodyHeight: CGFloat = 120
+    static let height = 18 + bodyHeight + 11 + 16 + 18
+    private let maxHeight = Self.bodyHeight
     @State private var image: CGImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            content.frame(maxWidth: .infinity, alignment: .leading)
+            content.frame(maxWidth: .infinity, alignment: .leading).frame(height: Self.bodyHeight).clipped()
             HStack(spacing: 6) {
                 if item.pinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                 Text(source).lineLimit(1)
                 Spacer()
                 Text(canPaste ? "Enter to paste" : "Enter to copy")
             }
-            .font(.system(size: 12.5)).foregroundStyle(.primary.opacity(0.7))
+            .font(.system(size: 12.5)).foregroundStyle(.primary.opacity(0.7)).frame(height: 16)
         }
         .padding(.horizontal, 26).padding(.vertical, 18).frame(width: PickerPanel.width)
         .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 30))
@@ -150,19 +164,21 @@ private struct Lens: View {
         switch item.kind {
         case .text:
             let long = item.characterCount > 220 || item.text.prefix(2000).filter(\.isNewline).count > 4
-            let size: CGFloat = long ? 14 : 19, spacing: CGFloat = long ? 3 : 4
+            // Short copies are set larger, so they fill the lens instead of floating in it.
+            let short = item.characterCount <= 36 && !item.text.contains(where: \.isNewline)
+            let size: CGFloat = long ? 14 : short ? 24 : 19, spacing: CGFloat = long ? 3 : 4
             Text(item.text.prefix(3000).trimmingCharacters(in: .whitespacesAndNewlines))
                 .font(.system(size: size, weight: long ? .regular : .medium)).lineSpacing(spacing)
-                .lineLimit(max(2, Int(maxHeight / (size * 1.2 + spacing)))).fixedSize(horizontal: false, vertical: true)
+                .lineLimit(max(2, Int((maxHeight + spacing) / (size * 1.2 + spacing)))).fixedSize(horizontal: false, vertical: true)
         case .link:
             VStack(alignment: .leading, spacing: 4) {
-                Text(URL(string: item.text)?.host() ?? item.text).font(.system(size: 19, weight: .medium)).lineLimit(1)
+                Text(URL(string: item.text)?.host() ?? item.text).font(.system(size: 24, weight: .medium)).lineLimit(1)
                 Text(item.text).font(.system(size: 13)).lineLimit(3).foregroundStyle(.primary.opacity(0.75))
             }
         case .color:
             VStack(alignment: .leading, spacing: 10) {
                 RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: Classifier.parseColor(item.text) ?? .clear))
-                    .strokeBorder(.primary.opacity(0.12)).frame(height: min(92, maxHeight - 34))
+                    .strokeBorder(.primary.opacity(0.12)).frame(height: maxHeight - 34)
                 Text(item.text).font(.system(size: 19, weight: .medium))
             }
         case .image:
@@ -173,7 +189,7 @@ private struct Lens: View {
             }
             .frame(width: max(CGFloat(item.width) * fit, 24), height: max(CGFloat(item.height) * fit, 24)).clipShape(.rect(cornerRadius: 14))
         case .file:
-            let shown = max(1, min(4, Int(maxHeight / 46)))
+            let shown = max(1, min(item.filePaths.count > 2 ? 2 : 4, Int(maxHeight / 44)))
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(item.filePaths.prefix(shown).enumerated()), id: \.offset) { _, path in
                     HStack(spacing: 11) {

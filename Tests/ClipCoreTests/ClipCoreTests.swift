@@ -147,9 +147,9 @@ func picture(_ text: String = "") -> NSBitmapImageRep {
     @Test func windowFollowsTheSelection() {
         #expect(LensLayout.window(count: 0, selected: 0).isEmpty)
         #expect(LensLayout.window(count: 4, selected: 3) == 0..<4)
-        #expect(LensLayout.window(count: 50, selected: 0) == 0..<9)
-        #expect(LensLayout.window(count: 50, selected: 20) == 17..<26)
-        #expect(LensLayout.window(count: 50, selected: 49) == 41..<50)
+        #expect(LensLayout.window(count: 50, selected: 0) == 0..<8)
+        #expect(LensLayout.window(count: 50, selected: 20) == 17..<25)
+        #expect(LensLayout.window(count: 50, selected: 49) == 42..<50)
     }
     @Test func opensBelowThenAboveAndStaysOnScreen() {
         let screen = CGRect(x: 0, y: 0, width: 1500, height: 900)

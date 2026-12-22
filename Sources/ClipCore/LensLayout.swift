@@ -3,7 +3,7 @@ import Foundation
 /// The arithmetic behind the picker: which entries surround the lens, and where on screen it goes.
 public enum LensLayout {
     /// Entries to show: the selected one with up to three before it, filled up to `total` where the list allows.
-    public static func window(count: Int, selected: Int, total: Int = 9) -> Range<Int> {
+    public static func window(count: Int, selected: Int, total: Int = 8) -> Range<Int> {
         let start = max(0, min(selected - 3, count - total))
         return start..<min(count, start + total)
     }

@@ -2,7 +2,7 @@
 
 A clipboard history for macOS, in the spirit of [Maccy](https://github.com/p0deje/Maccy) and Raycast. Press **⌘⇧C** anywhere, pick something you copied earlier, and press **Enter** to paste it.
 
-It opens next to your text cursor as a slim column. The selected copy swells into a lens that shows all of it, and the others shrink with distance, so there is no separate preview pane and your eyes stay where you are typing.
+It opens next to your text cursor as a slim column. The selected copy swells into a lens that shows its contents, and the others shrink with distance. The window never changes size, there is no separate preview pane, and your eyes stay where you are typing.
 
 Native Swift with Apple's Liquid Glass look. No third-party packages and no network access.
 
@@ -16,7 +16,7 @@ Native Swift with Apple's Liquid Glass look. No third-party packages and no netw
 - Records text, images, files, links and colors, and pastes them back with their original formatting
 - Search as you type, including text inside images (recognized on your Mac)
 - Filter by type
-- The selected copy shows in full, with the app it came from and when
+- The selected copy shows its contents, with the app it came from and when
 - Pin the things you use often
 - Keeps 30 days or 1,000 items, whichever comes first; pinned items stay
 - Lives in the menu bar and starts at login
@@ -49,7 +49,7 @@ The first time you press Enter on an item, macOS asks for **Accessibility** perm
 | Key | Action |
 |---|---|
 | ⌘⇧C | Open or close |
-| ↑ ↓ or scroll | Move |
+| ↑ ↓, scroll, or point with the mouse | Move the lens |
 | Enter, or click the lens | Paste |
 | ⇧Enter | Paste as plain text |
 | ⌘Enter | Copy only |
@@ -97,7 +97,7 @@ Use this script instead of `swift test`, which runs nothing and still reports su
 swift build && .build/debug/ClipHistory --demo
 ```
 
-This runs the picker briefly with sample data, without touching your clipboard or history. Add `--shot some/path` to save pictures of it instead.
+This runs the picker briefly with sample data, without touching your clipboard or history. Add `--shot some/path` to save pictures of it instead, or `--hover` to check that the lens follows the mouse steadily.
 
 ## License
 

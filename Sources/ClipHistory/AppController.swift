@@ -66,7 +66,9 @@ let log = Logger(subsystem: "local.cliphistory", category: "picker")
 
     func perform(_ command: PickerCommand) {
         switch command {
-        case .move(let delta): model.move(delta)
+        case .move(let delta):
+            model.move(delta)
+            panel.restMouse()
         case .cycleKind(let delta): model.cycleKind(delta)
         case .close:
             if panel.isVisible { log.notice("picker closed") }
