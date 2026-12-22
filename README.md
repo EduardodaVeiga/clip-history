@@ -91,3 +91,7 @@ swift build && .build/debug/ClipHistory --demo
 ```
 
 This runs the picker briefly with sample data, without touching your clipboard or history.
+
+## License
+
+[MIT](LICENSE)
