@@ -48,8 +48,23 @@ public enum Imaging {
         return NSImage(data: data)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
-    static func thumbnail(_ data: Data, maxPixels: Int) -> Data? {
-        cgImage(data, maxPixels: maxPixels).flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+    /// A wide slice from the middle of the image, for its line in the picker.
+    public static func strip(_ data: Data) -> Data? {
+        let width = 680, height = 52
+        let size = pixelSize(data)
+        guard size.width > 0, size.height > 0 else { return nil }
+        // Big enough that the image covers the strip in both directions.
+        let scale = max(Double(width) / Double(size.width), Double(height) / Double(size.height))
+        let longest = Int((Double(max(size.width, size.height)) * scale).rounded(.up))
+        guard let image = cgImage(data, maxPixels: min(max(longest, 1), 6000)),
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let fill = max(Double(width) / Double(image.width), Double(height) / Double(image.height))
+        let w = Double(image.width) * fill, h = Double(image.height) * fill
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: (Double(width) - w) / 2, y: (Double(height) - h) / 2, width: w, height: h))
+        return context.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
     }
 
     /// On-device text recognition. Returns "" when the image has no text.

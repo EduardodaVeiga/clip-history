@@ -2,9 +2,10 @@
 import AppKit
 import Carbon.HIToolbox
 import ClipCore
+import SwiftUI
 
 /// `ClipHistory --demo`: sample data, a private pasteboard and a temporary folder. Never touches the real clipboard or history.
-/// Presses keys in the picker, prints what happened, and can save a picture of its own window (--shot path).
+/// Presses keys in the picker, prints what happened, and can save pictures instead (--shot path).
 @MainActor enum Demo {
     static func run(dark: Bool) throws -> Never {
         let app = NSApplication.shared
@@ -20,18 +21,20 @@ import ClipCore
         let pin = try add("Sample address\n100 Example Street, Springfield", "Notes", "com.apple.Notes", minutes: 3000)
         try store.setPinned(pin, true)
         for i in 0..<30 { _ = try add("Older note number \(i)", "TextEdit", "com.apple.TextEdit", minutes: 200 + Double(i) * 45) }
-        _ = try add("#FF6A00", "Preview", "com.apple.Preview", minutes: 40)
-        _ = try add("https://developer.apple.com/design/human-interface-guidelines", "Safari", "com.apple.Safari", minutes: 22)
         let files = RawCapture(items: [[Rep(type: "public.file-url", data: Data("file:///System/Applications/Calculator.app".utf8))]],
                                appName: "Finder", appBundleID: "com.apple.finder")
-        try store.insert(Classifier.classify(files)!, at: .now - 600)
-        let icon = NSWorkspace.shared.icon(forFile: "/System/Applications/Maps.app")
-        icon.size = NSSize(width: 512, height: 512)
-        let image = RawCapture(items: [[Rep(type: "public.tiff", data: icon.tiffRepresentation!)]], appName: "Safari", appBundleID: "com.apple.Safari")
-        let imageID = try store.insert(Classifier.classify(image)!, at: .now - 120)
-        try store.setOCR(imageID, "")
-        _ = try add("func greet(_ name: String) {\n    print(\"Hello, \\(name)\")\n}", "Terminal", "com.apple.Terminal", minutes: 1)
+        try store.insert(Classifier.classify(files)!, at: .now - 6600)
+        _ = try add("git log --oneline --graph", "Terminal", "com.apple.Terminal", minutes: 85)
+        let picture = ImageRenderer(content: DemoHills().frame(width: 1200, height: 675))
+        picture.scale = 2
+        let image = RawCapture(items: [[Rep(type: "public.tiff", data: picture.nsImage!.tiffRepresentation!)]], appName: "Photos", appBundleID: "com.apple.Photos")
+        try store.setOCR(try store.insert(Classifier.classify(image)!, at: .now - 2900), "")
+        _ = try add("Meet at the north entrance, by the bike racks. If the gate is closed, ring the second bell and ask for Marta. She has the spare key.", "Notes", "com.apple.Notes", minutes: 26)
+        _ = try add("https://developer.apple.com/design/human-interface-guidelines", "Safari", "com.apple.Safari", minutes: 11)
+        _ = try add("#2E7A5C", "Preview", "com.apple.Preview", minutes: 4)
+        _ = try add("hello, can we move Thursday to 3pm?", "Mail", "com.apple.mail", minutes: 1)
 
+        if let i = CommandLine.arguments.firstIndex(of: "--shot") { try shots(store, dark: dark, CommandLine.arguments[i + 1], dir) }
         let controller = AppController(store: store, pasteboard: pb)
         if CommandLine.arguments.contains("--hotkey") { hotKeyCheck(dir) }
         if CommandLine.arguments.contains("--focus") { focusCheck(controller, dir) }
@@ -47,7 +50,7 @@ import ClipCore
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 key(125); say("down")
                 key(126); key(126); say("up up (pin)")
-                key(125); key(125); key(35, .command, "p"); say("cmd-P on image")
+                key(125); key(125); key(35, .command, "p"); say("cmd-P on color")
                 key(35, .command, "p"); say("cmd-P again")
                 key(48); say("tab (text)")
                 key(48, .shift); say("shift-tab (all)")
@@ -68,7 +71,6 @@ import ClipCore
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                         let live = controller.model.visible.filter { $0.text == "copied live" }.count
                         print("live copy recorded:", live, "| total", controller.model.visible.count)
-                        if let i = CommandLine.arguments.firstIndex(of: "--shot") { capture(controller.panel, CommandLine.arguments[i + 1]) }
                         try? FileManager.default.removeItem(at: dir)
                         fflush(stdout); exit(0)
                     }
@@ -132,16 +134,77 @@ import ClipCore
         exit(1)
     }
 
-    /// Photographs only this app's own window: once as composited on screen, once as plain view contents.
-    static func capture(_ window: NSWindow, _ path: String) {
+    /// Saves pictures of the picker over a made-up document, one per kind of entry. Photographs only this app's own windows.
+    static func shots(_ store: Store, dark: Bool, _ path: String, _ dir: URL) throws -> Never {
         typealias Shoot = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
-        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"),
-           let image = unsafeBitCast(symbol, to: Shoot.self)(.null, 8, UInt32(window.windowNumber), 0)?.takeRetainedValue() {
-            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path + "-window.png"))
-        } else { print("no window image") }
-        if let view = window.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path + "-view.png"))
+        let shoot = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")!, to: Shoot.self)
+        let cases: [(String, Int, String)] = [("text", 4, ""), ("image", 5, ""), ("color", 2, ""), ("link", 3, ""), ("file", 7, ""), ("search", 0, "older 1"), ("empty", 0, "zzz")]
+        // The sharpest screen gives the best pictures.
+        let area = NSScreen.screens.max { $0.backingScaleFactor < $1.backingScaleFactor }!.visibleFrame
+        let windows = cases.map { name, index, query in
+            let model = PickerModel(store: store)
+            model.canPaste = true
+            model.prepareToOpen()
+            model.query = query
+            if query.isEmpty { model.selectedID = model.visible[index].id }
+            let window = NSWindow(contentRect: NSRect(x: area.minX, y: area.minY, width: 1100, height: 760), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: DemoDesk(dark: dark, model: model))
+            window.orderFrontRegardless()
+            return (name, window)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+            for (name, window) in windows {
+                guard let image = shoot(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() else { print("no picture of", name); continue }
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(path)-\(name).png"))
+            }
+            try? FileManager.default.removeItem(at: dir)
+            exit(0)
+        }
+        NSApplication.shared.run()
+        exit(1)
+    }
+}
+
+private struct DemoDesk: View {
+    let dark: Bool
+    let model: PickerModel
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            LinearGradient(colors: dark ? [Color(red: 0.07, green: 0.16, blue: 0.28), Color(red: 0.36, green: 0.22, blue: 0.28)]
+                                        : [Color(red: 0.42, green: 0.64, blue: 0.88), Color(red: 0.90, green: 0.68, blue: 0.58)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Saturday plan").font(.system(size: 26, weight: .bold))
+                Text("Hi all, a few notes before the weekend. The workshop starts at nine, and lunch is on us.\nBring something warm, since the back room has no heating.").lineSpacing(5)
+                HStack(spacing: 1) { Text("Where to go: "); Rectangle().fill(.blue).frame(width: 2, height: 20) }
+                Spacer()
+            }
+            .font(.system(size: 16)).padding(28).frame(width: 800, height: 640, alignment: .topLeading)
+            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 16)).shadow(color: .black.opacity(0.25), radius: 26, y: 12)
+            .offset(x: 70, y: 60)
+            PickerView(model: model) { _ in }.offset(x: 145, y: 215)
+        }
+        .frame(width: 1100, height: 760, alignment: .topLeading).clipped()
+    }
+}
+
+private struct DemoHills: View {
+    var body: some View {
+        Canvas { c, s in
+            c.fill(Path(CGRect(origin: .zero, size: s)), with: .linearGradient(Gradient(colors: [Color(red: 0.98, green: 0.78, blue: 0.55), Color(red: 0.93, green: 0.52, blue: 0.47)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: s.height)))
+            c.fill(Path(ellipseIn: CGRect(x: s.width * 0.62, y: s.height * 0.2, width: s.height * 0.26, height: s.height * 0.26)), with: .color(.white.opacity(0.9)))
+            for (i, color) in [Color(red: 0.55, green: 0.36, blue: 0.50), Color(red: 0.30, green: 0.28, blue: 0.45), Color(red: 0.13, green: 0.18, blue: 0.32)].enumerated() {
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: s.height))
+                for x in stride(from: 0, through: s.width, by: 4) {
+                    let angle = x / s.width * .pi * 2 * (1.1 + 0.5 * CGFloat(i)) + CGFloat(i) * 2
+                    p.addLine(to: CGPoint(x: x, y: s.height * (0.58 + 0.13 * CGFloat(i)) + sin(angle) * s.height * 0.07))
+                }
+                p.addLine(to: CGPoint(x: s.width, y: s.height))
+                p.closeSubpath()
+                c.fill(p, with: .color(color))
+            }
         }
     }
 }

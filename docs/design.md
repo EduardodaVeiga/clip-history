@@ -7,7 +7,8 @@
 - Cmd+Shift+C opens a picker over any app. Up/Down move, Enter pastes into the previous app, Esc closes.
 - Shift+Enter pastes plain text, Cmd+Enter copies only, Cmd+P pins, Cmd+Delete deletes, Tab cycles the type filter.
 - Type to search, including text recognised inside images (on device).
-- Preview pane with source app, time, size.
+- Lens layout: a slim column at the text cursor. The selected copy is shown in full in place (with source app and time);
+  neighbours shrink with distance. Falls back to the text field, then the mouse, when the app hides its cursor position.
 - Keeps 30 days or 1,000 items; pinned items stay; re-copying moves an item to the top. Clear all from the menu.
 - Menu bar icon, starts at login. Liquid Glass look.
 

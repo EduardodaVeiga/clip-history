@@ -142,3 +142,40 @@ func picture(_ text: String = "") -> NSBitmapImageRep {
         #expect(Imaging.recognizeText(data).contains("8841"))
     }
 }
+
+@Suite struct LensLayoutTests {
+    @Test func windowFollowsTheSelection() {
+        #expect(LensLayout.window(count: 0, selected: 0).isEmpty)
+        #expect(LensLayout.window(count: 4, selected: 3) == 0..<4)
+        #expect(LensLayout.window(count: 50, selected: 0) == 0..<9)
+        #expect(LensLayout.window(count: 50, selected: 20) == 17..<26)
+        #expect(LensLayout.window(count: 50, selected: 49) == 41..<50)
+    }
+    @Test func opensBelowThenAboveAndStaysOnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1500, height: 900)
+        func place(_ x: CGFloat, _ y: CGFloat) -> LensLayout.Place {
+            LensLayout.place(cursor: CGRect(x: x, y: y, width: 1, height: 20), screen: screen, width: 520, wanted: 560)
+        }
+        #expect(place(400, 700) == .init(x: 372, edge: 690, above: false, room: 690))
+        #expect(place(400, 100) == .init(x: 372, edge: 130, above: true, room: 770))
+        #expect(place(1490, 700).x == 970)
+        #expect(place(0, 700).x == 10)
+    }
+}
+
+@Suite struct StripTests {
+    @Test func imagesGetAWideStripAndOldOnesAreRefreshed() throws {
+        let png = picture().representation(using: .png, properties: [:])!
+        let capture = Classifier.classify(RawCapture(items: [[Rep(type: "public.png", data: png)]]))!
+        let strip = NSBitmapImageRep(data: capture.thumbnail!)!
+        #expect(strip.pixelsWide == 680 && strip.pixelsHigh == 52)
+        let store = try tempStore()
+        var old = capture
+        old.thumbnail = nil
+        let id = try store.insert(old)
+        #expect(try store.imagesWithoutThumbnail() == [id])
+        try store.setThumbnail(id, capture.thumbnail!)
+        #expect(try store.imagesWithoutThumbnail().isEmpty)
+        #expect(try store.items()[0].thumbnail == capture.thumbnail)
+    }
+}

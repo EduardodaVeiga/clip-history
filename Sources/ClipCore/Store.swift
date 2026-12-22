@@ -35,6 +35,11 @@ public final class Store: @unchecked Sendable {
               part INTEGER NOT NULL, position INTEGER NOT NULL, type TEXT NOT NULL, data BLOB NOT NULL,
               PRIMARY KEY(item_id, part, position))
             """)
+        // Version 1 changed image thumbnails to wide strips; dropping the old ones makes the app redraw them.
+        if try query("PRAGMA user_version", map: { sqlite3_column_int($0, 0) }).first == 0 {
+            try run("UPDATE items SET thumb = NULL")
+            try run("PRAGMA user_version = 1")
+        }
     }
 
     deinit { sqlite3_close(db) }
@@ -103,6 +108,10 @@ public final class Store: @unchecked Sendable {
     public func setOCR(_ id: Int64, _ text: String) throws { try run("UPDATE items SET ocr = ? WHERE id = ?", text, id) }
     public func imagesWithoutOCR() throws -> [Int64] {
         try query("SELECT id FROM items WHERE kind = 'image' AND ocr IS NULL ORDER BY copied_at DESC") { sqlite3_column_int64($0, 0) }
+    }
+    public func setThumbnail(_ id: Int64, _ data: Data) throws { try run("UPDATE items SET thumb = ? WHERE id = ?", data, id) }
+    public func imagesWithoutThumbnail() throws -> [Int64] {
+        try query("SELECT id FROM items WHERE kind = 'image' AND thumb IS NULL ORDER BY copied_at DESC") { sqlite3_column_int64($0, 0) }
     }
     public func delete(_ id: Int64) throws { try run("DELETE FROM items WHERE id = ?", id) }
     public func clear(includingPinned: Bool) throws {

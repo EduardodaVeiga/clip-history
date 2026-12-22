@@ -2,16 +2,21 @@
 
 A clipboard history for macOS, in the spirit of [Maccy](https://github.com/p0deje/Maccy) and Raycast. Press **⌘⇧C** anywhere, pick something you copied earlier, and press **Enter** to paste it.
 
+It opens next to your text cursor as a slim column. The selected copy swells into a lens that shows all of it, and the others shrink with distance, so there is no separate preview pane and your eyes stay where you are typing.
+
 Native Swift with Apple's Liquid Glass look. No third-party packages and no network access.
 
-![The picker, showing sample data](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="Clip History open below the text cursor in a document, with the selected copy magnified. Sample data." src="docs/screenshot.png">
+</picture>
 
 ## Features
 
 - Records text, images, files, links and colors, and pastes them back with their original formatting
 - Search as you type, including text inside images (recognized on your Mac)
 - Filter by type
-- Preview with the source app, time and size
+- The selected copy shows in full, with the app it came from and when
 - Pin the things you use often
 - Keeps 30 days or 1,000 items, whichever comes first; pinned items stay
 - Lives in the menu bar and starts at login
@@ -44,8 +49,8 @@ The first time you press Enter on an item, macOS asks for **Accessibility** perm
 | Key | Action |
 |---|---|
 | ⌘⇧C | Open or close |
-| ↑ ↓ | Move |
-| Enter | Paste |
+| ↑ ↓ or scroll | Move |
+| Enter, or click the lens | Paste |
 | ⇧Enter | Paste as plain text |
 | ⌘Enter | Copy only |
 | Tab / ⇧Tab | Next / previous type |
@@ -62,6 +67,8 @@ The first time you press Enter on an item, macOS asks for **Accessibility** perm
 ```bash
 tccutil reset Accessibility local.cliphistory
 ```
+
+**It opens near the mouse instead of the text cursor.** Not every app tells macOS where its text cursor is. Finding it also needs the Accessibility permission above.
 
 **Text in a new image isn't searchable yet.** The first image can take up to half a minute while macOS loads its text recognition. Later ones are quick.
 
@@ -90,7 +97,7 @@ Use this script instead of `swift test`, which runs nothing and still reports su
 swift build && .build/debug/ClipHistory --demo
 ```
 
-This runs the picker briefly with sample data, without touching your clipboard or history.
+This runs the picker briefly with sample data, without touching your clipboard or history. Add `--shot some/path` to save pictures of it instead.
 
 ## License
 

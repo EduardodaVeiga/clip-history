@@ -1,4 +1,5 @@
 import ClipCore
+import CoreGraphics
 import Observation
 
 @MainActor @Observable final class PickerModel {
@@ -7,6 +8,9 @@ import Observation
     private(set) var visible: [ClipItem] = []
     private(set) var openCount = 0
     var canPaste = false
+    /// Set when opening: whether the lens hangs above the text cursor, and how tall the selected entry may grow.
+    var opensAbove = false
+    var maxBodyHeight: CGFloat = 230
     var selectedID: Int64?
     var query = "" { didSet { if query != oldValue { refilter(); selectFirst() } } }
     var kind: ClipKind? { didSet { if kind != oldValue { refilter(); selectFirst() } } }
@@ -14,6 +18,9 @@ import Observation
     init(store: Store) { self.store = store }
 
     var selected: ClipItem? { visible.first { $0.id == selectedID } }
+    var selectedIndex: Int { visible.firstIndex { $0.id == selectedID } ?? 0 }
+    /// The entries on screen: the selected one and its neighbours.
+    var neighbours: ArraySlice<ClipItem> { visible[LensLayout.window(count: visible.count, selected: selectedIndex)] }
     var isFiltering: Bool { !query.isEmpty || kind != nil }
 
     func prepareToOpen() {

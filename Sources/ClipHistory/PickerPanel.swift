@@ -1,11 +1,16 @@
 import AppKit
+import ClipCore
 import SwiftUI
 
 enum PickerCommand { case move(Int), cycleKind(Int), paste(plain: Bool), copy, pin, delete, close }
 
 /// Floats over the current app without activating, so that app stays ready to receive the paste.
 final class PickerPanel: NSPanel {
-    static let size = NSSize(width: 820, height: 520)
+    /// Room around the lens for its shadow. Clicks on fully clear areas go through to the app below.
+    static let margin: CGFloat = 40
+    static let width: CGFloat = 520
+    static let size = NSSize(width: width + margin * 2, height: 680)
+    private var scrolled: CGFloat = 0
     var onCommand: ((PickerCommand) -> Void)?
     var closesOnFocusLoss = true
 
@@ -14,7 +19,7 @@ final class PickerPanel: NSPanel {
                    backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = false
         level = .popUpMenu
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         hidesOnDeactivate = false
@@ -28,14 +33,21 @@ final class PickerPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
-    func show() {
-        // `main` is the screen with keyboard focus, which is where the user is typing (the mouse may be elsewhere).
-        if let area = NSScreen.main?.visibleFrame {
-            setFrameOrigin(NSPoint(x: area.midX - Self.size.width / 2,
-                                   y: max(area.minY, area.midY - Self.size.height / 2 + area.height * 0.06)))
+    func show(model: PickerModel) {
+        let cursor = TextCursor.locate()
+        let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: cursor.midX, y: cursor.midY)) } ?? NSScreen.main
+        if let area = screen?.visibleFrame {
+            let place = LensLayout.place(cursor: cursor, screen: area, width: Self.width, wanted: PickerView.fixedHeight + 230)
+            model.opensAbove = place.above
+            model.maxBodyHeight = min(230, max(84, place.room - PickerView.fixedHeight))
+            setFrameOrigin(NSPoint(x: place.x - Self.margin,
+                                   y: place.above ? place.edge - Self.margin : place.edge + Self.margin - Self.size.height))
         }
         makeKeyAndOrderFront(nil)
     }
+
+    /// The clear margin may hang off the screen, so macOS must not push the window back.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func resignKey() {
         super.resignKey()
@@ -48,6 +60,14 @@ final class PickerPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown && handle(event) { return }
+        if event.type == .scrollWheel {
+            if event.phase == .began { scrolled = 0 }
+            scrolled += event.scrollingDeltaY
+            let step: CGFloat = event.hasPreciseScrollingDeltas ? 22 : 1
+            let lines = Int(scrolled / step)
+            if lines != 0 { scrolled -= CGFloat(lines) * step; onCommand?(.move(-lines)) }
+            return
+        }
         super.sendEvent(event)
     }
 

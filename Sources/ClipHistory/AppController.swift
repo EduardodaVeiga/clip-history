@@ -60,7 +60,7 @@ let log = Logger(subsystem: "local.cliphistory", category: "picker")
         try? store.prune()
         model.canPaste = Paster.isAllowed
         model.prepareToOpen()
-        panel.show()
+        panel.show(model: model)
         log.notice("picker opened: visible \(self.panel.isVisible), key \(self.panel.isKeyWindow), at \(NSStringFromRect(self.panel.frame), privacy: .public)")
     }
 
@@ -137,6 +137,11 @@ let log = Logger(subsystem: "local.cliphistory", category: "picker")
             _ = add("Allow Clipboard Access…", #selector(openPrivacySettings))
         }
         if !Paster.isAllowed { _ = add("Turn On Pasting…", #selector(turnOnPasting)) }
+        let keys = NSMenu()
+        for line in ["↑ ↓   Move", "↩   Paste", "⇧↩   Paste as plain text", "⌘↩   Copy only", "⇥   Change type", "⌘P   Pin or unpin", "⌘⌫   Delete", "esc   Close"] {
+            keys.addItem(withTitle: line, action: nil, keyEquivalent: "")
+        }
+        menu.addItem(withTitle: "Keys", action: nil, keyEquivalent: "").submenu = keys
         menu.addItem(.separator())
         add("Start at Login", #selector(toggleLogin)).state = SMAppService.mainApp.status == .enabled ? .on : .off
         _ = add("Clear History…", #selector(clearHistory))

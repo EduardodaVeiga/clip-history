@@ -31,7 +31,7 @@ public enum Classifier {
             let size = Imaging.pixelSize(image)
             capture.width = size.width
             capture.height = size.height
-            capture.thumbnail = Imaging.thumbnail(image, maxPixels: 160)
+            capture.thumbnail = Imaging.strip(image)
             return capture
         }
 

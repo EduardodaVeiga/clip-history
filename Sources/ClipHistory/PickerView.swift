@@ -15,152 +15,188 @@ extension ClipKind {
     }
 }
 
+/// A slim column of recent copies. The selected one swells into a lens that shows all of it; the rest shrink with distance.
 struct PickerView: View {
+    /// Everything except the selected entry's own content: search row, eight lines, padding, lens footer.
+    static let fixedHeight: CGFloat = 356
+    private static let columnWidth: CGFloat = 400
+
     @Bindable var model: PickerModel
     let send: (PickerCommand) -> Void
     @FocusState private var searching: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.secondary)
-                TextField("Search clipboard history", text: $model.query)
-                    .textFieldStyle(.plain).font(.title2).focused($searching)
-            }
-            .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 14)
-
-            HStack(spacing: 6) {
-                filter(nil, "All", "tray.full")
-                ForEach(ClipKind.allCases, id: \.self) { filter($0, $0.label, $0.symbol) }
-                Spacer()
-            }
-            .padding(.horizontal, 16).padding(.bottom, 12)
-
-            Divider().opacity(0.6)
-            if model.visible.isEmpty { empty } else {
-                HStack(spacing: 0) {
-                    list.frame(width: 340)
-                    Divider().opacity(0.6)
-                    if let item = model.selected {
-                        PreviewPane(item: item, store: model.store).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+        VStack(spacing: 3) {
+            searchRow.padding(.bottom, 5)
+            if model.visible.isEmpty { empty }
+            let index = model.selectedIndex
+            let neighbours = model.neighbours
+            ForEach(Array(zip(neighbours.indices, neighbours)), id: \.1.id) { i, item in
+                if i == index {
+                    Lens(item: item, store: model.store, canPaste: model.canPaste, maxHeight: model.maxBodyHeight)
+                        .contentShape(.rect(cornerRadius: 30))
+                        .onTapGesture { send(.paste(plain: false)) }
+                        .padding(.vertical, 4).zIndex(1)
+                } else {
+                    Line(item: item, distance: abs(i - index)).onTapGesture { model.selectedID = item.id }
                 }
             }
-            Divider().opacity(0.6)
-            footer
         }
-        .frame(width: PickerPanel.size.width, height: PickerPanel.size.height)
-        // The tint keeps small text readable over busy windows.
-        .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.45)), in: .rect(cornerRadius: 28))
-        .clipShape(.rect(cornerRadius: 28))
+        .padding(.vertical, 14)
+        .frame(width: PickerPanel.width)
+        .background {
+            // The tint keeps small text readable over busy windows.
+            Color.clear.frame(width: Self.columnWidth)
+                .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.5)), in: .rect(cornerRadius: 28))
+                .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.16), value: model.selectedID)
+        .padding(PickerPanel.margin)
+        .frame(width: PickerPanel.size.width, height: PickerPanel.size.height, alignment: model.opensAbove ? .bottom : .top)
         .onAppear { searching = true }
         .onChange(of: model.openCount) { searching = true }
     }
 
-    private func filter(_ kind: ClipKind?, _ label: String, _ symbol: String) -> some View {
-        let on = model.kind == kind
-        return Button { model.kind = kind } label: {
-            Label(label, systemImage: symbol).font(.callout.weight(on ? .semibold : .regular))
-                .padding(.horizontal, 11).padding(.vertical, 5)
-                .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary.opacity(0.07)), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain).focusable(false)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    private var list: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    let firstRecent = model.visible.first { !$0.pinned }?.id
-                    let hasPins = model.visible.first?.pinned == true
-                    ForEach(model.visible) { item in
-                        if hasPins && item.id == model.visible.first?.id { header("Pinned") }
-                        if hasPins && item.id == firstRecent { header("Recent") }
-                        ClipRow(item: item, selected: item.id == model.selectedID)
-                            .id(item.id)
-                            .onTapGesture { model.selectedID = item.id }
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { model.selectedID = item.id; send(.paste(plain: false)) })
-                    }
+    private var searchRow: some View {
+        HStack(spacing: 8) {
+            TextField("Search \(model.visible.count) \(model.kind?.label.lowercased() ?? "copies")", text: $model.query)
+                .textFieldStyle(.plain).font(.system(size: 14)).focused($searching)
+            ForEach([nil] + ClipKind.allCases, id: \.self) { kind in
+                let on = model.kind == kind
+                Button { model.kind = kind } label: {
+                    Image(systemName: kind?.symbol ?? "tray.full").font(.system(size: 11.5, weight: on ? .bold : .regular))
+                        .foregroundStyle(on ? AnyShapeStyle(.white) : AnyShapeStyle(.primary.opacity(0.7)))
+                        .frame(width: 24, height: 22).background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: .capsule)
+                        .contentShape(.capsule)
                 }
-                .padding(8)
+                .buttonStyle(.plain).focusable(false).help(kind?.label ?? "Everything")
+                .accessibilityLabel(kind?.label ?? "Everything").accessibilityAddTraits(on ? .isSelected : [])
             }
-            .onChange(of: model.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
-            .onChange(of: model.openCount) { if let id = model.selectedID { proxy.scrollTo(id) } }
         }
-    }
-
-    private func header(_ title: String) -> some View {
-        Text(title).font(.caption.weight(.semibold)).foregroundStyle(.primary.opacity(0.65))
-            .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 2)
+        .frame(width: Self.columnWidth - 48, height: 26)
     }
 
     private var empty: some View {
-        ContentUnavailableView(model.isFiltering ? "No matches" : "Nothing copied yet",
-                               systemImage: model.isFiltering ? "magnifyingglass" : "clipboard",
-                               description: Text(model.isFiltering ? "Try another word or type." : "Copy something and it will show up here."))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var footer: some View {
-        HStack(spacing: 16) {
-            hint("↩", model.canPaste ? "Paste" : "Copy")
-            hint("⇧↩", model.canPaste ? "Paste plain" : "Copy plain")
-            if model.canPaste { hint("⌘↩", "Copy") }
-            hint("⌘P", model.selected?.pinned == true ? "Unpin" : "Pin")
-            hint("⌘⌫", "Delete")
-            hint("⇥", "Type")
-            Spacer()
-            Text("\(model.visible.count) item\(model.visible.count == 1 ? "" : "s")").monospacedDigit()
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.isFiltering ? "No copies match" : "Nothing copied yet").font(.system(size: 17, weight: .medium))
+            Text(model.isFiltering ? "Try another word, or press Tab to change the type." : "Copy something and it will show up here.")
+                .font(.system(size: 13)).foregroundStyle(.primary.opacity(0.7))
         }
-        .font(.caption).foregroundStyle(.primary.opacity(0.7))
-        .padding(.horizontal, 20).padding(.vertical, 11)
-    }
-
-    private func hint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 5) {
-            Text(key).padding(.horizontal, 5).padding(.vertical, 2).background(.primary.opacity(0.08), in: .rect(cornerRadius: 5))
-            Text(label)
-        }
+        .frame(width: Self.columnWidth - 48, alignment: .leading).padding(.vertical, 12)
     }
 }
 
-private struct ClipRow: View {
+/// An entry near the lens: one line, smaller the further away it is.
+private struct Line: View {
     let item: ClipItem
-    let selected: Bool
+    let distance: Int
 
     var body: some View {
-        HStack(spacing: 10) {
-            icon.frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.title).lineLimit(1).truncationMode(.tail)
-                Text([item.appName, item.copiedAt.formatted(.relative(presentation: .named))].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).lineLimit(1)
-                    .foregroundStyle(selected ? AnyShapeStyle(.white.opacity(0.85)) : AnyShapeStyle(.primary.opacity(0.65)))
+        let step = min(distance, 4) - 1
+        let size: CGFloat = [15.5, 14, 12.5, 11.5][step]
+        HStack(spacing: 9) {
+            if let color = item.kind == .color ? Classifier.parseColor(item.text) : nil {
+                Capsule().fill(Color(nsColor: color)).strokeBorder(.primary.opacity(0.15)).frame(width: 60, height: size)
+                Text(item.title)
+            } else if item.kind == .image, let data = item.thumbnail, let image = NSImage(data: data) {
+                Image(nsImage: image).resizable().scaledToFill().frame(height: 22).frame(maxWidth: .infinity).clipShape(.capsule)
+            } else {
+                Text(item.kind == .link ? item.title.replacing(#/^https?:\/\/(www\.)?/#, with: "") : item.title).lineLimit(1)
             }
             Spacer(minLength: 0)
-            if item.pinned { Image(systemName: "pin.fill").font(.caption) }
+            if item.pinned { Image(systemName: "pin.fill").font(.system(size: 10)).accessibilityLabel("Pinned") }
         }
-        .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
-        .contentShape(.rect(cornerRadius: 12))
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .font(.system(size: size, weight: .medium)).foregroundStyle(.primary.opacity([0.95, 0.85, 0.75, 0.68][step]))
+        .frame(width: 352, height: 24).contentShape(.rect)
+        .accessibilityElement(children: .ignore).accessibilityLabel(item.title)
+    }
+}
+
+/// The selected entry, in full.
+private struct Lens: View {
+    let item: ClipItem
+    let store: Store
+    let canPaste: Bool
+    let maxHeight: CGFloat
+    @State private var image: CGImage?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                if item.pinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+                Text(source).lineLimit(1)
+                Spacer()
+                Text(canPaste ? "Enter to paste" : "Enter to copy")
+            }
+            .font(.system(size: 12.5)).foregroundStyle(.primary.opacity(0.7))
+        }
+        .padding(.horizontal, 26).padding(.vertical, 18).frame(width: PickerPanel.width)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: .rect(cornerRadius: 30))
+        .glassEffect(.regular.tint(Color(nsColor: .textBackgroundColor).opacity(0.6)), in: .rect(cornerRadius: 30))
+        .shadow(color: .black.opacity(0.22), radius: 16, y: 7)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
+        .task(id: item.id) {
+            guard item.kind == .image else { return }
+            let (store, id) = (store, item.id)
+            image = await Task.detached {
+                (try? store.reps(id))?.lazy.compactMap(Imaging.imageData).first.flatMap { Imaging.cgImage($0, maxPixels: 1000) }
+            }.value
+        }
     }
 
-    @ViewBuilder private var icon: some View {
-        if let data = item.thumbnail, let image = NSImage(data: data) {
-            Image(nsImage: image).resizable().scaledToFill().frame(width: 30, height: 30).clipShape(.rect(cornerRadius: 7))
-        } else if item.kind == .color, let color = Classifier.parseColor(item.text) {
-            RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: color)).strokeBorder(.primary.opacity(0.15))
-        } else if item.kind == .file, let path = item.filePaths.first {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
-        } else {
-            Image(systemName: item.kind.symbol).font(.system(size: 14))
-                .frame(width: 30, height: 30).background(.primary.opacity(0.08), in: .rect(cornerRadius: 7))
+    @ViewBuilder private var content: some View {
+        switch item.kind {
+        case .text:
+            let long = item.characterCount > 220 || item.text.prefix(2000).filter(\.isNewline).count > 4
+            let size: CGFloat = long ? 14 : 19, spacing: CGFloat = long ? 3 : 4
+            Text(item.text.prefix(3000).trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.system(size: size, weight: long ? .regular : .medium)).lineSpacing(spacing)
+                .lineLimit(max(2, Int(maxHeight / (size * 1.2 + spacing)))).fixedSize(horizontal: false, vertical: true)
+        case .link:
+            VStack(alignment: .leading, spacing: 4) {
+                Text(URL(string: item.text)?.host() ?? item.text).font(.system(size: 19, weight: .medium)).lineLimit(1)
+                Text(item.text).font(.system(size: 13)).lineLimit(3).foregroundStyle(.primary.opacity(0.75))
+            }
+        case .color:
+            VStack(alignment: .leading, spacing: 10) {
+                RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: Classifier.parseColor(item.text) ?? .clear))
+                    .strokeBorder(.primary.opacity(0.12)).frame(height: min(92, maxHeight - 34))
+                Text(item.text).font(.system(size: 19, weight: .medium))
+            }
+        case .image:
+            // The space is reserved from the stored size, so nothing jumps when the picture arrives.
+            let fit = min(468 / CGFloat(max(item.width, 1)), maxHeight / CGFloat(max(item.height, 1)), 1)
+            ZStack {
+                if let image { Image(decorative: image, scale: 1).resizable() } else { Color.primary.opacity(0.06) }
+            }
+            .frame(width: max(CGFloat(item.width) * fit, 24), height: max(CGFloat(item.height) * fit, 24)).clipShape(.rect(cornerRadius: 14))
+        case .file:
+            let shown = max(1, min(4, Int(maxHeight / 46)))
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(item.filePaths.prefix(shown).enumerated()), id: \.offset) { _, path in
+                    HStack(spacing: 11) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text((path as NSString).lastPathComponent).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                            Text(FileManager.default.fileExists(atPath: path)
+                                 ? ((path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
+                                 : "Moved or deleted since you copied it")
+                                .font(.system(size: 12.5)).lineLimit(1).foregroundStyle(.primary.opacity(0.7))
+                        }
+                    }
+                }
+                if item.filePaths.count > shown { Text("and \(item.filePaths.count - shown) more").font(.system(size: 13)) }
+            }
         }
+    }
+
+    private var source: String {
+        let when = Date.now.timeIntervalSince(item.copiedAt) < 60 ? "just now" : item.copiedAt.formatted(.relative(presentation: .named))
+        var parts = [item.appName, when].compactMap { $0 }
+        if item.kind == .image { parts.append("\(item.width) × \(item.height)") }
+        if item.kind == .text && item.characterCount > 220 { parts.append("\(item.characterCount.formatted()) characters") }
+        return parts.joined(separator: ", ")
     }
 }

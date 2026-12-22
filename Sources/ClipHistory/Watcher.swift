@@ -21,6 +21,12 @@ import ClipCore
         timer.tolerance = 0.1
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+        for id in (try? store.imagesWithoutThumbnail()) ?? [] {
+            ocrQueue.async { [store] in
+                guard let data = (try? store.reps(id))?.lazy.compactMap(Imaging.imageData).first, let strip = Imaging.strip(data) else { return }
+                try? store.setThumbnail(id, strip)
+            }
+        }
         for id in (try? store.imagesWithoutOCR()) ?? [] { recognizeText(id) }
     }
 

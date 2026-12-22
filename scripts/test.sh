@@ -10,7 +10,7 @@ swift build --build-tests -Xswiftc -F -Xswiftc $dev/Frameworks -Xlinker -F -Xlin
 helper=/Library/Developer/CommandLineTools/usr/libexec/swift/pm/swiftpm-testing-helper
 bundle=$PWD/.build/debug/ClipHistoryPackageTests.xctest/Contents/MacOS/ClipHistoryPackageTests
 logs=$(mktemp -d); failed=0
-suites=(ClassifierTests StoreTests SearchTests richTextRoundTrip imageAndFilesRoundTrip readsTextInImages)
+suites=(ClassifierTests StoreTests SearchTests LensLayoutTests StripTests richTextRoundTrip imageAndFilesRoundTrip readsTextInImages)
 for s in $suites; do $helper --test-bundle-path $bundle $bundle --testing-library swift-testing --filter $s > $logs/$s 2>&1 & done
 wait
 for s in $suites; do
